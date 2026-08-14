@@ -1,0 +1,1 @@
+- [Workspace archive restores](workspace-archive-restores.md) — after restoring a pnpm workspace archive, reinstall dependencies and rebuild shared declarations before leaf checks.
