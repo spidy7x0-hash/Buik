@@ -39,6 +39,7 @@ import {
   getExternalAccount,
   getValidAccessToken,
   hashState,
+  publicOrigin,
   providerIsConfigured,
   stateBelongsToUser,
 } from "../lib/oauth";
@@ -61,14 +62,14 @@ function providerParam(req: Request): ExternalAccountProvider | null {
 }
 
 function settingsRedirect(
+  req: Request,
   provider: ExternalAccountProvider,
   status: "connected" | "error",
   reason?: string,
 ): string {
-  const basePath = (process.env.BASE_PATH || "/").replace(/\/+$/, "");
   const query = new URLSearchParams({ oauth: status, provider });
   if (reason) query.set("reason", reason);
-  return `${basePath || ""}/settings?${query.toString()}`;
+  return `${publicOrigin(req)}/settings?${query.toString()}`;
 }
 
 function requireOAuthCallbackAuth(
@@ -76,10 +77,15 @@ function requireOAuthCallbackAuth(
   res: Response,
   next: NextFunction,
 ): void {
-  const { userId } = getAuth(req);
+  let userId: string | null | undefined;
+  try {
+    userId = getAuth(req).userId;
+  } catch (error) {
+    req.log.warn({ err: error }, "Unable to read Clerk session during OAuth callback");
+  }
   if (!userId) {
     const provider = providerParam(req) ?? "anilist";
-    res.redirect(settingsRedirect(provider, "error", "session_expired"));
+    res.redirect(settingsRedirect(req, provider, "error", "session_expired"));
     return;
   }
 
@@ -154,7 +160,7 @@ router.get(
   async (req, res): Promise<void> => {
     const provider = providerParam(req);
     if (!provider) {
-      res.redirect(settingsRedirect("anilist", "error", "unsupported_provider"));
+      res.redirect(settingsRedirect(req, "anilist", "error", "unsupported_provider"));
       return;
     }
 
@@ -164,22 +170,26 @@ router.get(
       state: typeof req.query.state === "string" ? req.query.state : undefined,
       error: typeof req.query.error === "string" ? req.query.error : undefined,
     });
-    if (!query.success || !query.data.state) {
-      res.redirect(settingsRedirect(provider, "error", "invalid_callback"));
+    if (!query.success) {
+      res.redirect(settingsRedirect(req, provider, "error", "invalid_callback"));
       return;
     }
-    if (query.data.error || !query.data.code) {
-      res.redirect(settingsRedirect(provider, "error", "access_denied"));
+    if (query.data.error) {
+      res.redirect(settingsRedirect(req, provider, "error", "access_denied"));
       return;
     }
-
-    const storedState = await stateBelongsToUser(hashState(query.data.state), userId, provider);
-    if (!storedState) {
-      res.redirect(settingsRedirect(provider, "error", "invalid_state"));
+    if (!query.data.state || !query.data.code) {
+      res.redirect(settingsRedirect(req, provider, "error", "invalid_callback"));
       return;
     }
 
     try {
+      const storedState = await stateBelongsToUser(hashState(query.data.state), userId, provider);
+      if (!storedState) {
+        res.redirect(settingsRedirect(req, provider, "error", "invalid_state"));
+        return;
+      }
+
       await db
         .delete(oauthStatesTable)
         .where(eq(oauthStatesTable.stateHash, storedState.stateHash));
@@ -199,10 +209,11 @@ router.get(
         )
         .limit(1);
       if (existingProviderAccount[0] && existingProviderAccount[0].userId !== userId) {
-        res.redirect(settingsRedirect(provider, "error", "already_linked"));
+        res.redirect(settingsRedirect(req, provider, "error", "already_linked"));
         return;
       }
 
+      await ensureNekoverseUser(userId);
       const existingUserAccount = await getExternalAccount(userId, provider);
       const values = {
         id: existingUserAccount?.id ?? `${userId}:${provider}`,
@@ -224,10 +235,10 @@ router.get(
       } else {
         await db.insert(externalAccountsTable).values(values);
       }
-      res.redirect(settingsRedirect(provider, "connected"));
+      res.redirect(settingsRedirect(req, provider, "connected"));
     } catch (error) {
       req.log.error({ err: error, provider }, "External account OAuth callback failed");
-      res.redirect(settingsRedirect(provider, "error", "provider_error"));
+      res.redirect(settingsRedirect(req, provider, "error", "provider_error"));
     }
   },
 );

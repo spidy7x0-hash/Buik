@@ -82,6 +82,19 @@ export function callbackUrl(
   req: { headers: Record<string, string | string[] | undefined>; get(name: string): string | undefined },
   provider: ExternalAccountProvider,
 ): string {
+  const configuredRedirectUri =
+    provider === "anilist" ? process.env.ANILIST_REDIRECT_URI?.trim() : undefined;
+  if (configuredRedirectUri) {
+    return configuredRedirectUri;
+  }
+
+  return `${publicOrigin(req)}/api/integrations/${provider}/callback`;
+}
+
+export function publicOrigin(req: {
+  headers: Record<string, string | string[] | undefined>;
+  get(name: string): string | undefined;
+}): string {
   const forwardedProto = req.headers["x-forwarded-proto"];
   const protocol =
     (Array.isArray(forwardedProto) ? forwardedProto[0] : forwardedProto)
@@ -95,7 +108,7 @@ export function callbackUrl(
   if (!host) {
     throw new Error("Unable to determine public host for OAuth callback");
   }
-  return `${protocol}://${host}/api/integrations/${provider}/callback`;
+  return `${protocol}://${host}`;
 }
 
 export function authorizationUrl(
