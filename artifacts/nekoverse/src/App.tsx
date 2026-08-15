@@ -426,6 +426,7 @@ function SettingsPage() {
         already_linked: 'That account is already linked to another NekoVerse user',
         invalid_callback: `${integrationLabels[provider].title} returned an invalid callback`,
         invalid_state: `${integrationLabels[provider].title} login expired. Please try again`,
+        provider_configuration: `${integrationLabels[provider].title} client authentication failed. Check the configured client ID and secret`,
         provider_error: `${integrationLabels[provider].title} could not complete the connection`,
         session_expired: 'Your NekoVerse session expired. Please sign in and try again',
         unsupported_provider: 'That connection provider is not supported',

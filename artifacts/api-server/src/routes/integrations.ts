@@ -39,6 +39,7 @@ import {
   getExternalAccount,
   getValidAccessToken,
   hashState,
+  OAuthProviderError,
   publicOrigin,
   providerIsConfigured,
   stateBelongsToUser,
@@ -238,7 +239,11 @@ router.get(
       res.redirect(settingsRedirect(req, provider, "connected"));
     } catch (error) {
       req.log.error({ err: error, provider }, "External account OAuth callback failed");
-      res.redirect(settingsRedirect(req, provider, "error", "provider_error"));
+      const reason =
+        error instanceof OAuthProviderError && error.code === "invalid_client"
+          ? "provider_configuration"
+          : "provider_error";
+      res.redirect(settingsRedirect(req, provider, "error", reason));
     }
   },
 );

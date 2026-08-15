@@ -151,14 +151,33 @@ type TokenResponse = {
   expires_in?: number;
 };
 
+export class OAuthProviderError extends Error {
+  constructor(
+    public readonly code: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = "OAuthProviderError";
+  }
+}
+
 async function parseUpstreamJson(response: Response): Promise<Record<string, unknown>> {
   const payload: unknown = await response.json().catch(() => ({}));
   if (!response.ok) {
+    const providerCode =
+      typeof payload === "object" &&
+      payload !== null &&
+      typeof (payload as { error?: unknown }).error === "string"
+        ? (payload as { error: string }).error
+        : "request_failed";
     const detail =
       typeof payload === "object" && payload !== null
         ? JSON.stringify(payload)
         : response.statusText;
-    throw new Error(`OAuth provider request failed (${response.status}): ${detail}`);
+    throw new OAuthProviderError(
+      providerCode,
+      `OAuth provider request failed (${response.status}): ${detail}`,
+    );
   }
   if (typeof payload !== "object" || payload === null) {
     throw new Error("OAuth provider returned an invalid response");
